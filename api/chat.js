@@ -33,28 +33,33 @@ module.exports = async function handler(req, res) {
         .map(m => ({ role: m.role, content: m.content.slice(0, 2000) })),
     ];
 
-    const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages: groqMessages,
-        temperature: 0.45,
-        max_tokens: 900,
-      }),
-    });
+    const candidates = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
+    let data = null;
+    let lastStatus = 500;
 
-    const data = await upstream.json();
-    if (!upstream.ok) {
-      const errMsg = data?.error?.message || 'Groq API request failed';
-      return res.status(upstream.status).json({ error: errMsg });
+    for (const model of candidates) {
+      const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: groqMessages,
+          temperature: 0.45,
+          max_tokens: 900,
+        }),
+      });
+      data = await upstream.json();
+      lastStatus = upstream.status;
+      if (upstream.ok && data?.choices?.[0]?.message?.content) {
+        return res.status(200).json({ reply: data.choices[0].message.content, model });
+      }
     }
 
-    const reply = data?.choices?.[0]?.message?.content || 'No response generated.';
-    return res.status(200).json({ reply });
+    const errMsg = data?.error?.message || 'Groq API request failed';
+    return res.status(lastStatus).json({ error: errMsg });
   } catch (err) {
     return res.status(500).json({ error: 'AI Tutor failed to respond. Please try again.' });
   }
